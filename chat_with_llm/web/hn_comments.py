@@ -42,17 +42,37 @@ class HNComments(c4ai.Crawl4AI):
         return f'https://news.ycombinator.com/item?id={site_id}'
     
     def list(self, n):
+        # 取 subline 里指向 item?id= 的链接(评论链接)。
+        # 不要用 a[3]: HN 曾移除 "hide" 链接导致子 <a> 数量变化, 位置索引会失效。
+        link_extractor = '//span[@class="subline"]/a[contains(@href,"item?id=")]'
+
         hn_home_link_extractor = online_content.get_online_retriever(
             'crawl4ai',
             parser='link_extractor',
-            link_extractor='//span[@class="subline"]/a[3]',
+            link_extractor=link_extractor,
             use_proxy=True,
             cache_expire=1,
             force_fetch=False,
         )
 
         json_links = hn_home_link_extractor.retrieve(HNComments.HOME_URL)
-        items = json.loads(json_links)
+        items = json.loads(json_links or '[]')
+
+        if not items:
+            # 可能抓到空壳页面或页面结构变化, 强制重新抓取一次(绕过缓存)
+            retry_extractor = online_content.get_online_retriever(
+                'crawl4ai',
+                parser='link_extractor',
+                link_extractor=link_extractor,
+                use_proxy=True,
+                cache_expire=1,
+                force_fetch=True,
+            )
+            json_links = retry_extractor.retrieve(HNComments.HOME_URL)
+            items = json.loads(json_links or '[]')
+
+        if not items:
+            raise RuntimeError('HackerNews 首页未解析到任何文章链接, 可能页面结构变化或抓取失败')
 
         # item is like
         # {
